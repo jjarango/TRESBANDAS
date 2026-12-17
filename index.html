@@ -734,6 +734,7 @@
 
                 state.startTime = Date.now();
                 runTimer(); resetShot(); updateUI();
+                playPracticeReminder();
             };
 
             document.getElementById('touch-area-1').onclick = () => addPoint(1);
