@@ -468,7 +468,7 @@
             }
 
             function playPracticeReminder() {
-                if (state.numPlayers !== 1 || reminderToggle.getAttribute('aria-pressed') !== 'true') return;
+                if (state.finished || state.numPlayers !== 1 || reminderToggle.getAttribute('aria-pressed') !== 'true') return;
                 stopPracticeReminder();
                 // Se inicia dentro del clic del usuario, después de actualizar el marcador.
                 // Reutilizar el mismo audio evita voces superpuestas o mensajes en cola.
@@ -616,7 +616,18 @@
                 pBtn.className = state.isPaused ? "bg-green-600 hover:bg-green-500 text-white font-bold h-full px-6 rounded-2xl shadow-xl active:scale-95 transition flex flex-col items-center justify-center border-t-2 border-green-400 w-28" : "bg-gradient-to-b from-yellow-600 to-yellow-800 hover:from-yellow-500 hover:to-yellow-700 text-white font-bold h-full px-6 rounded-2xl shadow-xl active:scale-95 transition flex flex-col items-center justify-center text-lg uppercase border-t-2 border-yellow-500 w-28";
             }
 
-            function finishGame(reason, scoringPlayer = state.currentPlayer) {
+            function finishGame(reason, scoringPlayer = state.currentPlayer, delayMs = 0) {
+                // El aviso termina ahora, aunque el resumen aparezca un instante después.
+                state.finished = true;
+                stopPracticeReminder();
+                if (delayMs) {
+                    setTimeout(() => showFinalResult(reason, scoringPlayer), delayMs);
+                    return;
+                }
+                showFinalResult(reason, scoringPlayer);
+            }
+
+            function showFinalResult(reason, scoringPlayer) {
                 if(!state.isPaused) { state.isPaused = true; state.pauseStartTime = Date.now(); }
                 clearInterval(state.shotClockInterval);
                 
@@ -684,11 +695,11 @@
                 if(p===1) {
                     state.score1++; state.inningScore1++; // Anotar no cambia el turno.
                     if(state.inningScore1 > state.highRun1) state.highRun1 = state.inningScore1;
-                    if(state.targetScore>0 && state.score1>=state.targetScore) setTimeout(()=>finishGame("¡Meta Alcanzada!", p),100);
+                    if(state.targetScore>0 && state.score1>=state.targetScore) finishGame("¡Meta Alcanzada!", p, 100);
                 } else {
                     state.score2++; state.inningScore2++; // Anotar no cambia el turno.
                     if(state.inningScore2 > state.highRun2) state.highRun2 = state.inningScore2;
-                    if(state.targetScore>0 && state.score2>=state.targetScore) setTimeout(()=>finishGame("¡Meta Alcanzada!", p),100);
+                    if(state.targetScore>0 && state.score2>=state.targetScore) finishGame("¡Meta Alcanzada!", p, 100);
                 }
                 runTimer(); updateUI();
             }
@@ -710,12 +721,16 @@
                 else { if(state.currentPlayer===1) state.currentPlayer=2; else { state.currentPlayer=1; state.innings++; } }
 
                 runTimer(); resetShot(); updateUI();
-                if(state.targetInnings>0 && state.innings>=state.targetInnings) setTimeout(()=>finishGame("Límite de Entradas"),100);
+                if (state.targetInnings > 0 && state.innings >= state.targetInnings) {
+                    finishGame("Límite de Entradas", state.currentPlayer, 100);
+                    return false;
+                }
                 return true;
             }
 
             document.getElementById('start-game-btn').onclick = () => {
                 lastTurnChangeAt = -Infinity;
+                state.finished = false;
                 state.numPlayers = parseInt(document.getElementById('num-players').value);
                 state.regulatoryTimer = state.numPlayers === 2 && regulatoryTimerSelect.value === 'yes';
                 state.player1Flag = document.getElementById('player1-country').value;
@@ -746,7 +761,6 @@
             };
             resetShotButton.onclick = resetShot;
             document.getElementById('finish-game-btn').onclick = () => {
-                stopPracticeReminder();
                 finishGame("Finalizado Manualmente");
             };
             
