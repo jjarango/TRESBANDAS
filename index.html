@@ -84,6 +84,60 @@
             text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
         }
         .player-name-input:focus { border-bottom: 2px solid #FACC15; }
+
+        /* El aviso ocupa el lugar del reloj de tiro durante la práctica. */
+        #shot-clock-wrapper[hidden], #practice-reminder-toggle[hidden] { display: none; }
+        #practice-reminder-toggle {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: .8rem;
+            min-height: 48px;
+            padding: .55rem 1.15rem;
+            border: 1px solid #8190a3;
+            border-radius: .75rem;
+            background: linear-gradient(#4b5563, #374151);
+            color: white;
+            font-size: 1.05rem;
+            font-weight: 900;
+            letter-spacing: .04em;
+            white-space: nowrap;
+            touch-action: manipulation;
+        }
+        #practice-reminder-setup > button { width: 100%; margin-bottom: 1.25rem; }
+        #practice-reminder-toggle[aria-pressed="true"] {
+            background: linear-gradient(#15803d, #166534);
+            border-color: #86efac;
+        }
+        #practice-reminder-toggle:hover { filter: brightness(1.08); }
+        #practice-reminder-toggle:focus-visible { outline: 3px solid #facc15; outline-offset: 3px; }
+        #practice-reminder-toggle .reminder-switch {
+            width: 40px;
+            height: 22px;
+            padding: 3px;
+            background: #1f2937;
+            border-radius: 12px;
+            box-shadow: inset 0 0 0 1px #94a3b8;
+        }
+        #practice-reminder-toggle .reminder-switch::after {
+            content: "";
+            display: block;
+            width: 16px;
+            height: 16px;
+            background: white;
+            border-radius: 50%;
+        }
+        #practice-reminder-toggle[aria-pressed="true"] .reminder-switch {
+            background: #bbf7d0;
+            box-shadow: none;
+        }
+        #practice-reminder-toggle[aria-pressed="true"] .reminder-switch::after {
+            background: #14532d;
+            transform: translateX(18px);
+        }
+        @media (max-width: 639px) {
+            header #practice-reminder-toggle { margin-inline: auto; }
+        }
     </style>
 </head>
 <body class="bg-black text-white min-h-screen flex flex-col items-center p-2 fixed w-full h-full inset-0"> 
@@ -106,6 +160,13 @@
                     <option value="yes" selected>Reglamentario (40s)</option>
                     <option value="no">Libre (Sin límite)</option>
                 </select>
+            </div>
+
+            <div id="practice-reminder-setup">
+                <button id="practice-reminder-toggle" type="button" aria-pressed="false" hidden>
+                    CON AVISO
+                    <span class="reminder-switch" aria-hidden="true"></span>
+                </button>
             </div>
 
             <div class="mb-4">
@@ -333,6 +394,12 @@
             const p2SetupContainer = document.getElementById('player2-setup-container');
             const shotClockSetupContainer = document.getElementById('shot-clock-setup-container');
             const regulatoryTimerSelect = document.getElementById('regulatory-timer');
+            const shotClockWrapper = document.getElementById('shot-clock-wrapper');
+            const resetShotButton = document.getElementById('init-timer-btn');
+            const reminderSetup = document.getElementById('practice-reminder-setup');
+            const reminderToggle = document.getElementById('practice-reminder-toggle');
+            const practiceReminderAudio = document.getElementById('practice-reminder-audio');
+            practiceReminderAudio.volume = 0.216;
             let matchTimerChoice = regulatoryTimerSelect.value;
 
             function updateSetupForPlayers() {
@@ -340,7 +407,11 @@
                 p2SetupContainer.classList.toggle('hidden', isPractice);
                 shotClockSetupContainer.classList.toggle('hidden', isPractice);
                 regulatoryTimerSelect.disabled = isPractice;
-                // En práctica el reloj siempre es libre; conservar la elección de la partida.
+                shotClockWrapper.hidden = isPractice;
+                resetShotButton.disabled = isPractice;
+                reminderToggle.hidden = !isPractice;
+                setPracticeReminder(false);
+                // Conservar la elección del reloj para la próxima partida de dos jugadores.
                 regulatoryTimerSelect.value = isPractice ? 'no' : matchTimerChoice;
             }
             regulatoryTimerSelect.addEventListener('change', () => {
@@ -378,8 +449,18 @@
                 metaLimit: document.getElementById('limit-display')
             };
 
-            const practiceReminderAudio = document.getElementById('practice-reminder-audio');
-            practiceReminderAudio.volume = 0.24;
+            // El botón conserva la elección al iniciar la práctica y al deshacer una jugada.
+            function setPracticeReminder(enabled) {
+                reminderToggle.setAttribute('aria-pressed', String(enabled));
+                reminderToggle.title = enabled ? 'Desactivar el aviso al cambiar de turno' : 'Activar el aviso al cambiar de turno';
+                if (!enabled) stopPracticeReminder();
+            }
+
+            reminderToggle.addEventListener('click', () => {
+                if (numPlayersSelect.value === '1') {
+                    setPracticeReminder(reminderToggle.getAttribute('aria-pressed') !== 'true');
+                }
+            });
 
             function stopPracticeReminder() {
                 practiceReminderAudio.pause();
@@ -387,8 +468,8 @@
             }
 
             function playPracticeReminder() {
+                if (state.numPlayers !== 1 || reminderToggle.getAttribute('aria-pressed') !== 'true') return;
                 stopPracticeReminder();
-                if (state.numPlayers !== 1) return;
                 // Se inicia dentro del clic del usuario, después de actualizar el marcador.
                 // Reutilizar el mismo audio evita voces superpuestas o mensajes en cola.
                 const playback = practiceReminderAudio.play();
@@ -463,7 +544,9 @@
 
             function resetShot() {
                 clearInterval(state.shotClockInterval);
+                state.shotClockInterval = null;
                 state.shotClockTime = 0;
+                if (state.numPlayers === 1) return;
                 els.shotNum.textContent = state.regulatoryTimer ? "40" : "0";
                 document.querySelectorAll('.clock-segment').forEach(b => b.className = 'clock-segment');
                 runShotClock();
@@ -643,14 +726,14 @@
                 els.metaDist.textContent = state.targetScore > 0 ? state.targetScore : "∞";
                 els.metaLimit.textContent = state.targetInnings > 0 ? state.targetInnings : "∞";
 
+                if (state.numPlayers === 1) shotClockWrapper.after(reminderToggle);
                 els.setup.classList.add('hidden'); els.app.classList.remove('hidden');
-                if(audioCtx.state === 'suspended') audioCtx.resume();
+                if (state.numPlayers === 2 && audioCtx.state === 'suspended') audioCtx.resume();
                 
                 fitText(els.p1Name); fitText(els.p2Name);
 
                 state.startTime = Date.now();
                 runTimer(); resetShot(); updateUI();
-                playPracticeReminder();
             };
 
             document.getElementById('touch-area-1').onclick = () => addPoint(1);
@@ -660,7 +743,7 @@
             document.getElementById('next-inning-btn').onclick = (event) => {
                 if (nextInning(event)) playPracticeReminder();
             };
-            document.getElementById('init-timer-btn').onclick = resetShot;
+            resetShotButton.onclick = resetShot;
             document.getElementById('finish-game-btn').onclick = () => {
                 stopPracticeReminder();
                 finishGame("Finalizado Manualmente");
@@ -683,7 +766,13 @@
                }
             };
             document.getElementById('undo-btn').onclick = () => {
-                if(history.length>0) { const h = history.pop(); Object.assign(state, h); state.isPaused = false; runTimer(); updateUI(); }
+                if (!history.length) return;
+                // Conservar los temporizadores activos para poder detenerlos al salir.
+                const { timerInterval, shotClockInterval } = state;
+                Object.assign(state, history.pop(), { timerInterval, shotClockInterval });
+                state.isPaused = false;
+                runTimer();
+                updateUI();
             };
             document.getElementById('pause-timer-btn').onclick = () => {
                 if(!state.startTime) return;
@@ -698,7 +787,8 @@
                 document.getElementById('modal-cancel-btn').style.display = 'block';
                 document.getElementById('modal-confirm-btn').textContent = "Confirmar";
                 document.getElementById('modal-confirm-btn').onclick = () => {
-                    stopPracticeReminder();
+                    reminderSetup.appendChild(reminderToggle);
+                    updateSetupForPlayers();
                     clearInterval(state.shotClockInterval); clearInterval(state.timerInterval);
                     els.app.classList.add('hidden'); els.setup.classList.remove('hidden'); modal.classList.add('hidden');
                     state = {
@@ -708,7 +798,7 @@
                         player1Flag: state.player1Flag, player2Flag: state.player2Flag, highRun1: 0, highRun2: 0, zeros1: 0, zeros2: 0,
                         shotClockTime: 0, shotClockInterval: null
                     };
-                    history = []; els.timer.textContent = "00:00:00";
+                    history = []; els.timer.textContent = els.timerMobile.textContent = "00:00:00";
                 };
                 modal.classList.remove('hidden');
                 document.getElementById('modal-cancel-btn').onclick = () => modal.classList.add('hidden');
